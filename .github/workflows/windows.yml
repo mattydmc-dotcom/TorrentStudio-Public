@@ -1,0 +1,59 @@
+name: Windows portable 0.1
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      QT_QPA_PLATFORM: offscreen
+      QT_QUICK_BACKEND: software
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Install dependencies
+        run: python -m pip install --only-binary=:all: -r requirements.txt pyinstaller==6.12.0
+      - name: Fetch Jost and license
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force fonts
+          $base = 'https://raw.githubusercontent.com/google/fonts/main/ofl/jost/'
+          Invoke-WebRequest ($base + 'Jost%5Bwght%5D.ttf') -OutFile fonts/Jost.ttf
+          Invoke-WebRequest ($base + 'OFL.txt') -OutFile fonts/OFL.txt
+          if ((git hash-object fonts/Jost.ttf) -ne 'cdf8630280e37a7e8040dd5a32e3c13a9794e6d4') { throw 'Unexpected font version' }
+          if ((git hash-object fonts/OFL.txt) -ne '85b6b99d12470b54d8cbc919bc45102d99f23437') { throw 'Unexpected font license' }
+      - name: Engine integration tests
+        run: python -m unittest discover -s tests -v
+      - name: QML startup test
+        shell: pwsh
+        run: |
+          $env:TORRENT_STUDIO_TEST_ROOT = Join-Path $env:RUNNER_TEMP 'source smoke'
+          python main.py --smoke
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path "$env:TORRENT_STUDIO_TEST_ROOT/smoke-ok.txt")) { throw 'Source smoke failed' }
+      - name: Package portable
+        run: pyinstaller --noconfirm --clean --onedir --windowed --name TorrentStudio --add-data "ui;ui" --add-data "fonts;fonts" --hidden-import PySide6.QtQuick --hidden-import PySide6.QtQuickControls2 --hidden-import libtorrent main.py
+      - name: Verify packaged executable
+        shell: pwsh
+        run: |
+          $env:TORRENT_STUDIO_TEST_ROOT = Join-Path $env:RUNNER_TEMP 'portable smoke'
+          $p = Start-Process -FilePath 'dist/TorrentStudio/TorrentStudio.exe' -ArgumentList '--smoke' -PassThru
+          if (!$p.WaitForExit(60000)) { $p.Kill(); throw 'Portable smoke timed out' }
+          if ($p.ExitCode -ne 0 -or !(Test-Path "$env:TORRENT_STUDIO_TEST_ROOT/smoke-ok.txt")) { throw 'Portable smoke failed' }
+      - name: Include license notices
+        shell: pwsh
+        run: |
+          python collect_licenses.py
+          Copy-Item LICENSE,THIRD_PARTY.md dist/TorrentStudio/
+          Invoke-WebRequest 'https://raw.githubusercontent.com/arvidn/libtorrent/v2.0.11/LICENSE' -OutFile dist/TorrentStudio/licenses/libtorrent-LICENSE.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TorrentStudio-0.1-Windows-x64-test
+          path: dist/TorrentStudio/
+          if-no-files-found: error
