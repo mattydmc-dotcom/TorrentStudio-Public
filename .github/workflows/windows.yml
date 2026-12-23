@@ -33,13 +33,8 @@ jobs:
       - name: Diagnose native libtorrent dependencies
         shell: pwsh
         run: |
-          $pyd = Get-ChildItem "$env:pythonLocation/Lib/site-packages" -Recurse -Filter 'libtorrent*.pyd' | Select-Object -First 1
-          if (!$pyd) { throw 'libtorrent extension missing' }
-          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
-          $vs = & $vswhere -latest -products '*' -property installationPath
-          $dumpbin = Get-ChildItem "$vs/VC/Tools/MSVC" -Recurse -Filter dumpbin.exe | Where-Object { $_.FullName -match 'Hostx64.x64' } | Select-Object -First 1
-          if ($dumpbin) { & $dumpbin.FullName /DEPENDENTS $pyd.FullName }
-          Get-ChildItem $pyd.DirectoryName -Filter '*.dll' | Select-Object Name
+          python -m pip show -f libtorrent
+          python -c "import importlib.util, pefile; s=importlib.util.find_spec('libtorrent'); print(s.origin); p=pefile.PE(s.origin); print([x.dll.decode() for x in p.DIRECTORY_ENTRY_IMPORT])"
           python -c "import libtorrent; print(libtorrent.version)"
       - name: Engine integration tests
         run: python -m unittest discover -s tests -v
