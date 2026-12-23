@@ -30,6 +30,17 @@ jobs:
           Invoke-WebRequest ($base + 'OFL.txt') -OutFile fonts/OFL.txt
           if ((git hash-object fonts/Jost.ttf) -ne 'cdf8630280e37a7e8040dd5a32e3c13a9794e6d4') { throw 'Unexpected font version' }
           if ((git hash-object fonts/OFL.txt) -ne '85b6b99d12470b54d8cbc919bc45102d99f23437') { throw 'Unexpected font license' }
+      - name: Diagnose native libtorrent dependencies
+        shell: pwsh
+        run: |
+          $pyd = Get-ChildItem "$env:pythonLocation/Lib/site-packages" -Recurse -Filter 'libtorrent*.pyd' | Select-Object -First 1
+          if (!$pyd) { throw 'libtorrent extension missing' }
+          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+          $vs = & $vswhere -latest -products '*' -property installationPath
+          $dumpbin = Get-ChildItem "$vs/VC/Tools/MSVC" -Recurse -Filter dumpbin.exe | Where-Object { $_.FullName -match 'Hostx64.x64' } | Select-Object -First 1
+          if ($dumpbin) { & $dumpbin.FullName /DEPENDENTS $pyd.FullName }
+          Get-ChildItem $pyd.DirectoryName -Filter '*.dll' | Select-Object Name
+          python -c "import libtorrent; print(libtorrent.version)"
       - name: Engine integration tests
         run: python -m unittest discover -s tests -v
       - name: QML startup test
