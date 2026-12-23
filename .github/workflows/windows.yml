@@ -8,7 +8,7 @@ permissions:
 jobs:
   portable:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     env:
       QT_QPA_PLATFORM: offscreen
       QT_QUICK_BACKEND: software
@@ -30,10 +30,24 @@ jobs:
           Invoke-WebRequest ($base + 'OFL.txt') -OutFile fonts/OFL.txt
           if ((git hash-object fonts/Jost.ttf) -ne 'cdf8630280e37a7e8040dd5a32e3c13a9794e6d4') { throw 'Unexpected font version' }
           if ((git hash-object fonts/OFL.txt) -ne '85b6b99d12470b54d8cbc919bc45102d99f23437') { throw 'Unexpected font license' }
+      - name: Build maintained native libtorrent with OpenSSL 3
+        shell: pwsh
+        run: |
+          python -m pip uninstall -y libtorrent
+          git clone --depth 1 --branch v2.0.11 --recurse-submodules --shallow-submodules https://github.com/arvidn/libtorrent.git native-libtorrent
+          vcpkg install boost-python:x64-windows boost-system:x64-windows openssl:x64-windows
+          cmake -S native-libtorrent -B native-build -A x64 -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows -Dpython-bindings=ON -Dbuild_tests=OFF -Dbuild_examples=OFF -DBUILD_SHARED_LIBS=OFF -DPython3_EXECUTABLE="$env:pythonLocation/python.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Native configure failed' }
+          cmake --build native-build --config Release --parallel 2
+          if ($LASTEXITCODE -ne 0) { throw 'Native build failed' }
+          $pyd = Get-ChildItem native-build -Recurse -Filter '*.pyd' | Select-Object -First 1
+          if (!$pyd) { throw 'Native binding missing' }
+          $site = python -c "import site; print(site.getsitepackages()[-1])"
+          Copy-Item $pyd.FullName (Join-Path $site 'libtorrent.pyd')
+          Copy-Item "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows/bin/*.dll" $site
       - name: Diagnose native libtorrent dependencies
         shell: pwsh
         run: |
-          python -m pip show -f libtorrent
           python -c "import importlib.util, pefile; s=importlib.util.find_spec('libtorrent'); print(s.origin); p=pefile.PE(s.origin); print([x.dll.decode() for x in p.DIRECTORY_ENTRY_IMPORT])"
           python -c "import libtorrent; print(libtorrent.version)"
       - name: Engine integration tests
