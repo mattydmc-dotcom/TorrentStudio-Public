@@ -36,7 +36,10 @@ jobs:
           python -m pip uninstall -y libtorrent
           git clone --depth 1 --branch v2.0.11 --recurse-submodules --shallow-submodules https://github.com/arvidn/libtorrent.git native-libtorrent
           vcpkg install boost-python:x64-windows boost-system:x64-windows openssl:x64-windows
-          cmake -S native-libtorrent -B native-build -A x64 -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows -Dpython-bindings=ON -Dbuild_tests=OFF -Dbuild_examples=OFF -DBUILD_SHARED_LIBS=OFF -DPython3_EXECUTABLE="$env:pythonLocation/python.exe"
+          $wrapper = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows/share/python3/vcpkg-cmake-wrapper.cmake"
+          if (Test-Path $wrapper) { Remove-Item $wrapper }
+          Get-Item "$env:pythonLocation/include/Python.h", "$env:pythonLocation/libs/python312.lib"
+          cmake -S native-libtorrent -B native-build -A x64 -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows -Dpython-bindings=ON -Dbuild_tests=OFF -Dbuild_examples=OFF -DBUILD_SHARED_LIBS=OFF -DVCPKG_MANIFEST_MODE=OFF -DVCPKG_LOCK_FIND_PACKAGE_Python3=OFF -DPython3_ROOT_DIR="$env:pythonLocation" -DPython3_EXECUTABLE="$env:pythonLocation/python.exe" -DPython3_INCLUDE_DIR="$env:pythonLocation/include" -DPython3_LIBRARY="$env:pythonLocation/libs/python312.lib"
           if ($LASTEXITCODE -ne 0) { throw 'Native configure failed' }
           cmake --build native-build --config Release --parallel 2
           if ($LASTEXITCODE -ne 0) { throw 'Native build failed' }
